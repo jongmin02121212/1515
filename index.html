@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aether Dungeon - 클래식 로그라이크 RPG</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+      font-family: 'Noto Sans KR', sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+    .pixel-font { font-family: 'Press Start 2P', monospace; }
+    canvas {
+      image-rendering: pixelated;
+      background: #090c10;
+      border: 2px solid #334155;
+      box-shadow: 0 0 40px rgba(0, 0, 0, 0.75);
+    }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+  </style>
+</head>
+<body class="p-4">
+
+  <div class="max-w-5xl w-full flex flex-col lg:flex-row gap-4 items-start justify-center">
+    
+    <!-- 메인 게임 캔버스 영역 -->
+    <div class="flex flex-col items-center w-full lg:w-auto">
+      <div class="w-full flex items-center justify-between mb-2 px-1">
+        <div>
+          <h1 class="pixel-font text-sm md:text-base text-amber-400 tracking-wider">AETHER DUNGEON</h1>
+          <p class="text-xs text-slate-400 mt-1">WASD / 방향키 이동 및 공격 · 1~3 스킬 · P 포션</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="floor-badge" class="px-3 py-1 rounded bg-slate-800 border border-slate-600 text-amber-300 text-xs font-bold">
+            B1F
+          </span>
+          <button onclick="initGame()" class="px-3 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer">
+            재시작
+          </button>
+        </div>
+      </div>
+
+      <div class="relative">
+        <canvas id="game-canvas" width="640" height="448" class="rounded-lg max-w-full h-auto"></canvas>
+        
+        <!-- 게임 오버 / 클리어 오버레이 -->
+        <div id="overlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm rounded-lg flex flex-col items-center justify-center text-center p-6">
+          <h2 id="overlay-title" class="pixel-font text-2xl text-rose-500 mb-3">GAME OVER</h2>
+          <p id="overlay-desc" class="text-slate-300 text-sm mb-6"></p>
+          <button onclick="initGame()" class="px-6 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition cursor-pointer">
+            다시 도전하기
+          </button>
+        </div>
+      </div>
+
+      <!-- 모바일/마우스용 스킬 & 조작 바 -->
+      <div class="w-full mt-3 grid grid-cols-4 gap-2">
+        <button onclick="useSkill('power')" class="px-2 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+          <span class="text-amber-300">[1] 강타</span>
+          <span class="text-[10px] text-slate-400">MP 6</span>
+        </button>
+        <button onclick="useSkill('fire')" class="px-2 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+          <span class="text-orange-400">[2] 화염구</span>
+          <span class="text-[10px] text-slate-400">MP 10</span>
+        </button>
+        <button onclick="useSkill('heal')" class="px-2 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+          <span class="text-emerald-400">[3] 치유</span>
+          <span class="text-[10px] text-slate-400">MP 8</span>
+        </button>
+        <button onclick="usePotion()" class="px-2 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold flex flex-col items-center gap-0.5 cursor-pointer">
+          <span class="text-rose-400">[P] 포션</span>
+          <span id="potion-count-btn" class="text-[10px] text-slate-400">x2</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 우측 상태창 & 전투 로그 패널 -->
+    <div class="w-full lg:w-72 flex flex-col gap-3">
+      
+      <!-- 영웅 상태 카드 -->
+      <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg">
+        <div class="flex justify-between items-center mb-3">
+          <span class="font-bold text-amber-300">⚔️ 방랑 기사</span>
+          <span id="stat-lv" class="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">LV. 1</span>
+        </div>
+
+        <!-- HP 바 -->
+        <div class="mb-2.5">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-rose-400 font-bold">HP</span>
+            <span id="stat-hp">100 / 100</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="bar-hp" class="h-full bg-rose-500 transition-all duration-200" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- MP 바 -->
+        <div class="mb-2.5">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-sky-400 font-bold">MP</span>
+            <span id="stat-mp">30 / 30</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="bar-mp" class="h-full bg-sky-500 transition-all duration-200" style="width: 100%"></div>
+          </div>
+        </div>
+
+        <!-- EXP 바 -->
+        <div class="mb-3">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-emerald-400 font-bold">EXP</span>
+            <span id="stat-exp">0 / 20</span>
+          </div>
+          <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+            <div id="bar-exp" class="h-full bg-emerald-400 transition-all duration-200" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 세부 스탯 -->
+        <div class="grid grid-cols-2 gap-2 text-xs bg-slate-800/60 p-2.5 rounded-lg border border-slate-700/60">
+          <div>공격력: <span id="stat-atk" class="text-white font-bold">12</span></div>
+          <div>방어력: <span id="stat-def" class="text-white font-bold">3</span></div>
+          <div>골드: <span id="stat-gold" class="text-amber-300 font-bold">0</span></div>
+          <div>처치 수: <span id="stat-kills" class="text-rose-300 font-bold">0</span></div>
+        </div>
+      </div>
+
+      <!-- 전투 로그 -->
+      <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg flex-1 flex flex-col">
+        <h3 class="text-xs font-bold text-slate-400 mb-2 tracking-wider">📜 모험 로그</h3>
+        <div id="combat-log" class="h-48 lg:h-60 overflow-y-auto space-y-1.5 text-xs pr-1"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // =========================================
+    // 기본 설정
+    // =========================================
+    const canvas = document.getElementById("game-canvas");
+    const ctx = canvas.getContext("2d");
+
+    const TILE = 32;
+    const MAP_W = 20;
+    const MAP_H = 14;
+    const MAX_FLOOR = 5;
+
+    // 타일 타입: 0=벽, 1=바닥, 2=계단, 3=상자
+    let map = [];
+    let visited = [];
+    let entities = [];
+    let player = {};
+    let floor = 1;
+    let gameOver = false;
+
+    const enemyTemplates = [
+      { name: "슬라임", char: "💧", color: "#38bdf8", hp: 22, atk: 6, def: 1, exp: 8, gold: 5, minFloor: 1 },
+      { name: "고블린", char: "👺", color: "#4ade80", hp: 34, atk: 9, def: 2, exp: 14, gold: 10, minFloor: 1 },
+      { name: "해골 전사", char: "💀", color: "#e2e8f0", hp: 48, atk: 13, def: 4, exp: 22, gold: 16, minFloor: 2 },
+      { name: "화염 박쥐", char: "🦇", color: "#fb923c", hp: 40, atk: 15, def: 2, exp: 25, gold: 18, minFloor: 3 },
+      { name: "다크 나이트", char: "🛡️", color: "#a78bfa", hp: 75, atk: 19, def: 6, exp: 38, gold: 30, minFloor: 4 }
+    ];
+
+    const bossTemplate = {
+      name: "심연의 군주", char: "👑", color: "#f43f5e", hp: 160, atk: 24, def: 7, exp: 100, gold: 200, isBoss: true
+    };
+
+    // =========================================
+    // 로그 & UI 업데이트
+    // =========================================
+    function addLog(msg, color = "text-slate-300") {
+      const box = document.getElementById("combat-log");
+      const p = document.createElement("p");
+      p.className = `${color} leading-relaxed border-b border-slate-800/60 pb-1`;
+      p.textContent = msg;
+      box.appendChild(p);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function updateUI() {
+      document.getElementById("floor-badge").textContent = `B${floor}F`;
+      document.getElementById("stat-lv").textContent = `LV. ${player.lv}`;
+      document.getElementById("stat-hp").textContent = `${player.hp} / ${player.maxHp}`;
+      document.getElementById("stat-mp").textContent = `${player.mp} / ${player.maxMp}`;
+      document.getElementById("stat-exp").textContent = `${player.exp} / ${player.nextExp}`;
+      document.getElementById("stat-atk").textContent = player.atk;
+      document.getElementById("stat-def").textContent = player.def;
+      document.getElementById("stat-gold").textContent = player.gold;
+      document.getElementById("stat-kills").textContent = player.kills;
+      document.getElementById("potion-count-btn").textContent = `x${player.potions}`;
+
+      document.getElementById("bar-hp").style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+      document.getElementById("bar-mp").style.width = `${Math.max(0, (player.mp / player.maxMp) * 100)}%`;
+      document.getElementById("bar-exp").style.width = `${Math.min(100, (player.exp / player.nextExp) * 100)}%`;
+    }
+
+    // =========================================
+    // 던전 생성 (랜덤 방 + 복도 연결)
+    // =========================================
+    function generateDungeon() {
+      map = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(0));
+      visited = Array.from({ length: MAP_H }, () => Array(MAP_W).fill(false));
+      entities = [];
+
+      const rooms = [];
+      const roomAttempts = 20;
+
+      for (let i = 0; i < roomAttempts; i++) {
+        const w = Math.floor(Math.random() * 4) + 4;
+        const h = Math.floor(Math.random() * 3) + 3;
+        const x = Math.floor(Math.random() * (MAP_W - w - 2)) + 1;
+        const y = Math.floor(Math.random() * (MAP_H - h - 2)) + 1;
+
+        const newRoom = { x, y, w, h, cx: Math.floor(x + w / 2), cy: Math.floor(y + h / 2) };
+        const overlaps = rooms.some(r =>
+          x <= r.x + r.w + 1 && x + w + 1 >= r.x &&
+          y <= r.y + r.h + 1 && y + h + 1 >= r.y
+        );
+
+        if (!overlaps) {
+          for (let ry = y; ry < y + h; ry++) {
+            for (let rx = x; rx < x + w; rx++) {
+              map[ry][rx] = 1;
+            }
+          }
+          if (rooms.length > 0) {
+            const prev = rooms[rooms.length - 1];
+            carveCorridor(prev.cx, prev.cy, newRoom.cx, newRoom.cy);
+          }
+          rooms.push(newRoom);
+        }
+      }
+
+      // 플레이어 시작 위치
+      const start = rooms[0];
+      player.x = start.cx;
+      player.y = start.cy;
+
+      // 다음 층 계단 (마지막 방)
+      const end = rooms[rooms.length - 1];
+      if (floor < MAX_FLOOR) {
+        map[end.cy][end.cx] = 2;
+      }
+
+      // 보물 상자 배치
+      for (let i = 1; i < rooms.length - 1; i++) {
+        if (Math.random() < 0.65) {
+          map[rooms[i].cy][rooms[i].cx] = 3;
+        }
+      }
+
+      // 몬스터 배치
+      const available = enemyTemplates.filter(e => e.minFloor <= floor);
+      const count = 4 + floor * 2;
+      for (let i = 0; i < count; i++) {
+        const room = rooms[Math.floor(Math.random() * (rooms.length - 1)) + 1];
+        const ex = room.x + Math.floor(Math.random() * room.w);
+        const ey = room.y + Math.floor(Math.random() * room.h);
+        if (map[ey][ex] === 1 && !getEnemyAt(ex, ey) && !(ex === player.x && ey === player.y)) {
+          const tpl = available[Math.floor(Math.random() * available.length)];
+          entities.push({
+            ...tpl,
+            maxHp: tpl.hp,
+            x: ex,
+            y: ey
+          });
+        }
+      }
+
+      // 최종 보스 배치 (5층)
+      if (floor === MAX_FLOOR) {
+        entities.push({
+          ...bossTemplate,
+          maxHp: bossTemplate.hp,
+          x: end.cx,
+          y: end.cy
+        });
+        addLog("⚠️ 심연의 군주 기운이 이 층 전체를 감싸고 있습니다!", "text-rose-400 font-bold");
+      }
+
+      revealFog();
+    }
+
+    function carveCorridor(x1, y1, x2, y2) {
+      let x = x1, y = y1;
+      while (x !== x2) {
+        map[y][x] = 1;
+        x += x < x2 ? 1 : -1;
+      }
+      while (y !== y2) {
+        map[y][x] = 1;
+        y += y < y2 ? 1 : -1;
+      }
+    }
+
+    function revealFog() {
+      const r = 4;
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = player.x + dx;
+          const ny = player.y + dy;
+          if (nx >= 0 && nx < MAP_W && ny >= 0 && ny < MAP_H) {
+            if (dx * dx + dy * dy <= r * r + 1) {
+              visited[ny][nx] = true;
+            }
+          }
+        }
+      }
+    }
+
+    function getEnemyAt(x, y) {
+      return entities.find(e => e.x === x && e.y === y);
+    }
+
+    // =========================================
+    // 렌더링
+    // =========================================
+    function render() {
+      ctx.fillStyle = "#090c10";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      for (let y = 0; y < MAP_H; y++) {
+        for (let x = 0; x < MAP_W; x++) {
+          if (!visited[y][x]) continue;
+
+          const px = x * TILE;
+          const py = y * TILE;
+          const dist = Math.hypot(x - player.x, y - player.y);
+          const inSight = dist <= 4.3;
+
+          if (map[y][x] === 0) {
+            ctx.fillStyle = inSight ? "#334155" : "#1e293b";
+            ctx.fillRect(px, py, TILE, TILE);
+            ctx.fillStyle = inSight ? "#475569" : "#273549";
+            ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 8);
+          } else {
+            ctx.fillStyle = inSight ? "#1e293b" : "#0f172a";
+            ctx.fillRect(px, py, TILE, TILE);
+            ctx.strokeStyle = inSight ? "#334155" : "#1e293b";
+            ctx.strokeRect(px, py, TILE, TILE);
+          }
+
+          if (map[y][x] === 2) {
+            ctx.fillStyle = "#f59e0b";
+            ctx.font = "20px serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("⏬", px + TILE / 2, py + TILE / 2);
+          } else if (map[y][x] === 3) {
+            ctx.font = "20px serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("📦", px + TILE / 2, py + TILE / 2);
+          }
+        }
+      }
+
+      // 몬스터 그리기
+      entities.forEach(e => {
+        if (!visited[e.y][e.x]) return;
+        const px = e.x * TILE;
+        const py = e.y * TILE;
+
+        ctx.font = e.isBoss ? "26px serif" : "20px serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(e.char, px + TILE / 2, py + TILE / 2);
+
+        // 몬스터 HP 바
+        const ratio = Math.max(0, e.hp / e.maxHp);
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(px + 4, py + 2, TILE - 8, 4);
+        ctx.fillStyle = e.isBoss ? "#f43f5e" : "#22c55e";
+        ctx.fillRect(px + 4, py + 2, (TILE - 8) * ratio, 4);
+      });
+
+      // 플레이어 그리기
+      const ux = player.x * TILE;
+      const uy = player.y * TILE;
+      ctx.fillStyle = "rgba(251, 191, 36, 0.25)";
+      ctx.beginPath();
+      ctx.arc(ux + TILE / 2, uy + TILE / 2, TILE / 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = "22px serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("🧙", ux + TILE / 2, uy + TILE / 2);
+    }
+
+    // =========================================
+    // 이동, 전투, 레벨업
+    // =========================================
+    function gainExp(amount, gold) {
+      player.exp += amount;
+      player.gold += gold;
+      player.kills++;
+
+      if (player.exp >= player.nextExp) {
+        player.exp -= player.nextExp;
+        player.lv++;
+        player.nextExp = Math.floor(player.nextExp * 1.45);
+        player.maxHp += 20;
+        player.maxMp += 8;
+        player.hp = player.maxHp;
+        player.mp = player.maxMp;
+        player.atk += 4;
+        player.def += 1;
+        addLog(`✨ 레벨 업! (LV.${player.lv}) 능력치가 대폭 상승했습니다!`, "text-amber-300 font-bold");
+      }
+    }
+
+    function attackEnemy(enemy, multiplier = 1) {
+      const dmg = Math.max(1, Math.floor((player.atk * multiplier) - enemy.def + (Math.random() * 4 - 1)));
+      enemy.hp -= dmg;
+      addLog(`⚔️ ${enemy.name}에게 ${dmg}의 피해!`, "text-sky-300");
+
+      if (enemy.hp <= 0) {
+        entities = entities.filter(e => e !== enemy);
+        addLog(`💀 ${enemy.name} 처치! (+${enemy.exp} EXP, +${enemy.gold} G)`, "text-emerald-400");
+        gainExp(enemy.exp, enemy.gold);
+
+        if (enemy.isBoss) {
+          endGame(true, `최종 보스 심연의 군주를 쓰러뜨리고 에테르 던전을 정복했습니다! (LV.${player.lv} / 골드 ${player.gold})`);
+        }
+      }
+    }
+
+    function enemiesTurn() {
+      entities.forEach(e => {
+        const dist = Math.abs(e.x - player.x) + Math.abs(e.y - player.y);
+        if (dist === 1) {
+          const dmg = Math.max(1, e.atk - player.def + Math.floor(Math.random() * 3));
+          player.hp -= dmg;
+          addLog(`🩸 ${e.name}의 공격! ${dmg} 피해`, "text-rose-400");
+          if (player.hp <= 0) {
+            player.hp = 0;
+            endGame(false, `지하 ${floor}층에서 쓰러졌습니다. (처치 수: ${player.kills})`);
+          }
+        } else if (dist <= 6) {
+          const dx = Math.sign(player.x - e.x);
+          const dy = Math.sign(player.y - e.y);
+          const nx = e.x + (Math.abs(player.x - e.x) >= Math.abs(player.y - e.y) ? dx : 0);
+          const ny = e.y + (Math.abs(player.x - e.x) < Math.abs(player.y - e.y) ? dy : 0);
+          if (map[ny][nx] === 1 && !getEnemyAt(nx, ny) && !(nx === player.x && ny === player.y)) {
+            e.x = nx;
+            e.y = ny;
+          }
+        }
+      });
+    }
+
+    function movePlayer(dx, dy) {
+      if (gameOver) return;
+      const nx = player.x + dx;
+      const ny = player.y + dy;
+
+      if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H || map[ny][nx] === 0) return;
+
+      const enemy = getEnemyAt(nx, ny);
+      if (enemy) {
+        attackEnemy(enemy, 1);
+      } else {
+        player.x = nx;
+        player.y = ny;
+
+        // 상자 열기
+        if (map[ny][nx] === 3) {
+          map[ny][nx] = 1;
+          const r = Math.random();
+          if (r < 0.45) {
+            player.potions++;
+            addLog("📦 보물상자에서 회복 포션을 발견했습니다!", "text-amber-300");
+          } else if (r < 0.75) {
+            const g = 25 + floor * 10;
+            player.gold += g;
+            addLog(`📦 보물상자에서 ${g} 골드를 획득했습니다!`, "text-amber-300");
+          } else {
+            player.atk += 3;
+            addLog("📦 낡은 룬 검을 발견! 공격력이 +3 상승했습니다.", "text-purple-300 font-bold");
+          }
+        }
+
+        // 다음 층 계단
+        if (map[ny][nx] === 2) {
+          floor++;
+          player.mp = Math.min(player.maxMp, player.mp + 10);
+          addLog(`⏬ 지하 ${floor}층으로 내려왔습니다.`, "text-amber-300 font-bold");
+          generateDungeon();
+          updateUI();
+          render();
+          return;
+        }
+      }
+
+      // 턴당 MP 자연 회복
+      player.mp = Math.min(player.maxMp, player.mp + 1);
+      revealFog();
+      if (!gameOver) enemiesTurn();
+      updateUI();
+      render();
+    }
+
+    // =========================================
+    // 스킬 & 포션
+    // =========================================
+    function useSkill(type) {
+      if (gameOver) return;
+
+      if (type === "power") {
+        if (player.mp < 6) return addLog("MP가 부족합니다!", "text-slate-400");
+        const target = entities.find(e => Math.abs(e.x - player.x) + Math.abs(e.y - player.y) === 1);
+        if (!target) return addLog("인접한 적이 없습니다.", "text-slate-400");
+        player.mp -= 6;
+        addLog("💥 [강타] 강력한 일격을 날렸습니다!", "text-amber-300");
+        attackEnemy(target, 1.9);
+      } else if (type === "fire") {
+        if (player.mp < 10) return addLog("MP가 부족합니다!", "text-slate-400");
+        player.mp -= 10;
+        const targets = entities.filter(e => Math.hypot(e.x - player.x, e.y - player.y) <= 2.6);
+        addLog("🔥 [화염구] 주변 적들에게 화염 피해를 입힙니다!", "text-orange-400");
+        targets.forEach(t => attackEnemy(t, 1.4));
+      } else if (type === "heal") {
+        if (player.mp < 8) return addLog("MP가 부족합니다!", "text-slate-400");
+        player.mp -= 8;
+        const amount = 35 + player.lv * 5;
+        player.hp = Math.min(player.maxHp, player.hp + amount);
+        addLog(`💚 [치유] 체력을 ${amount} 회복했습니다.`, "text-emerald-400");
+      }
+
+      if (!gameOver) enemiesTurn();
+      updateUI();
+      render();
+    }
+
+    function usePotion() {
+      if (gameOver) return;
+      if (player.potions <= 0) return addLog("포션이 없습니다!", "text-slate-400");
+      player.potions--;
+      const heal = 50;
+      player.hp = Math.min(player.maxHp, player.hp + heal);
+      addLog(`🧪 회복 포션을 마셔 HP ${heal} 회복!`, "text-emerald-400");
+      enemiesTurn();
+      updateUI();
+      render();
+    }
+
+    function endGame(win, desc) {
+      gameOver = true;
+      const ov = document.getElementById("overlay");
+      const title = document.getElementById("overlay-title");
+      const d = document.getElementById("overlay-desc");
+      ov.classList.remove("hidden");
+      title.textContent = win ? "VICTORY!" : "GAME OVER";
+      title.className = `pixel-font text-2xl mb-3 ${win ? "text-amber-400" : "text-rose-500"}`;
+      d.textContent = desc;
+    }
+
+    function initGame() {
+      floor = 1;
+      gameOver = false;
+      player = {
+        x: 1, y: 1, lv: 1, exp: 0, nextExp: 20,
+        hp: 100, maxHp: 100, mp: 30, maxMp: 30,
+        atk: 12, def: 3, gold: 0, potions: 2, kills: 0
+      };
+      document.getElementById("overlay").classList.add("hidden");
+      document.getElementById("combat-log").innerHTML = "";
+      addLog("⚔️ 에테르 던전에 입장했습니다. 지하 5층의 심연의 군주를 처치하세요!", "text-amber-300");
+      generateDungeon();
+      updateUI();
+      render();
+    }
+
+    // 키보드 입력
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+      }
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") movePlayer(0, -1);
+      if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") movePlayer(0, 1);
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") movePlayer(-1, 0);
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") movePlayer(1, 0);
+      if (e.key === "1") useSkill("power");
+      if (e.key === "2") useSkill("fire");
+      if (e.key === "3") useSkill("heal");
+      if (e.key === "p" || e.key === "P") usePotion();
+    });
+
+    initGame();
+  </script>
+</body>
+</html>
